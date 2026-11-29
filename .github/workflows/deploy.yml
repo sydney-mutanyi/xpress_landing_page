@@ -1,0 +1,88 @@
+name: CI/CD
+
+#   - pull request          -> tests only
+#   - push to main          -> tests, then deploy
+#   - Actions > Run workflow -> tests, then deploy (main only)
+#
+# Deploying stays off until the repository variable DEPLOY_ENABLED is "true", so pushes
+# made before the server is ready do not fail. See DEPLOY.md.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite, intl, zip, mbstring, bcmath
+          coverage: none
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - run: npm ci
+      - run: npm run build
+      - run: cp .env.example .env && php artisan key:generate
+      - run: php artisan test
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # One deploy at a time; a newer deploy waits instead of racing the old one.
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    env:
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_USER: ${{ secrets.SERVER_USER }}
+      SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+      DEPLOY_SHA: ${{ github.sha }}
+    steps:
+      - name: Install SSH key
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Pull and rebuild on server
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
+            "$SERVER_USER@$SERVER_HOST" "DEPLOY_SHA=$DEPLOY_SHA bash -s" <<'REMOTE'
+          set -e
+          cd /opt/xpress-landing
+          git fetch origin
+          git checkout --detach "$DEPLOY_SHA"
+          compose="docker compose --env-file .env.production -f docker-compose.prod.yml"
+          # --wait fails the deploy if the new container does not become healthy.
+          $compose up -d --build --wait --wait-timeout 180 < /dev/null
+          $compose ps
+          docker image prune -f > /dev/null
+          REMOTE
+
+      - name: Check the live site
+        run: |
+          code=000
+          for i in $(seq 1 12); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 https://xpressnetworks.co.ke/up || true)
+            echo "attempt $i: health check returned HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 10
+          done
+          exit 1

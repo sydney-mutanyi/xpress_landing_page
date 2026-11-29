@@ -6,16 +6,16 @@ cd /var/www/html
 # Copy .env.example → .env if no .env exists (first run)
 if [ ! -f .env ]; then
     cp .env.example .env
-    php artisan key:generate --force
+    # A key given in the environment wins; only make one when there is none
+    if [ -z "${APP_KEY}" ]; then
+        php artisan key:generate --force
+    fi
 fi
 
 # Ensure SQLite DB file exists if using sqlite
 if [ "${DB_CONNECTION}" = "sqlite" ] || [ -z "${DB_CONNECTION}" ]; then
-    touch database/database.sqlite
+    touch "${DB_DATABASE:-database/database.sqlite}"
 fi
-
-# Ensure correct ownership
-chown -R www-data:www-data storage bootstrap/cache
 
 # If MySQL is configured, ensure connection is ready before migrating
 if [ "${DB_CONNECTION}" = "mysql" ]; then
@@ -46,6 +46,9 @@ php artisan migrate --force
 php artisan config:cache
 php artisan route:cache
 php artisan view:cache
+
+# The commands above ran as root: hand everything the web server writes to back to it
+chown -R www-data:www-data storage bootstrap/cache database
 
 # Create supervisor log dir
 mkdir -p /var/log/supervisor

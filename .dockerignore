@@ -3,6 +3,12 @@ vendor
 .git
 .env
 .env.backup
+.env.production
+database/*.sqlite*
+bootstrap/cache/*.php
+public/hot
+.github
+docker-compose.prod.yml
 .phpunit.result.cache
 storage/logs/*
 storage/framework/cache/data/*

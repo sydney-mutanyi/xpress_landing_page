@@ -90,21 +90,20 @@ routes/web.php                      all routes
 tests/Feature/MarketingTest.php     page and form tests
 ```
 
-## Deploy with Docker
+## Deployment
+
+Production uses `docker-compose.prod.yml`, and GitHub Actions tests and deploys pushes to
+`main`. Follow [DEPLOY.md](DEPLOY.md).
+
+## Try it with Docker
+
+For a local trial with MySQL. Do not use this file on a public server.
 
 ```bash
 docker compose up -d --build
 ```
 
 The site is served on port 8080, and database migrations run when the container starts.
-
-Before using this on a public server:
-
-- Replace the database passwords in `docker-compose.yml`, and remove the `3306` port mapping
-  unless something outside Docker needs the database.
-- Add `APP_KEY`, `APP_URL` and your `XPRESS_*` and `MAIL_*` values to the `app` service's
-  environment. Your local `.env` is not copied into the image, and without a fixed `APP_KEY`
-  a new one is generated whenever the container is recreated.
 
 ## Trademarks
 
