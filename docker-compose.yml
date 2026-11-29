@@ -1,0 +1,48 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: xpress-billing
+    ports:
+      - "8080:80"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    volumes:
+      # Persist storage (logs, sessions, uploads)
+      - app-storage:/var/www/html/storage
+    environment:
+      - APP_ENV=production
+      - APP_DEBUG=false
+      - DB_CONNECTION=mysql
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_DATABASE=xpress_billing
+      - DB_USERNAME=xpress_user
+      - DB_PASSWORD=xpress_secret
+    restart: unless-stopped
+
+  mysql:
+    image: mysql:8.0
+    container_name: xpress-mysql
+    restart: unless-stopped
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_DATABASE: xpress_billing
+      MYSQL_USER: xpress_user
+      MYSQL_PASSWORD: xpress_secret
+      MYSQL_ROOT_PASSWORD: xpress_root_secret
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-pxpress_root_secret"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+volumes:
+  mysql-data:
+  app-storage:
